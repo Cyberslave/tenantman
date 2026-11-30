@@ -215,6 +215,7 @@ def no_store(html):
     return resp
 
 
+# ---- template helpers ----------------------------------------------------
 def commit_github(message, include_employees=False):
     """Commit the DB (and optionally tenant files) to GitHub so writes survive restarts."""
     try:
@@ -233,7 +234,6 @@ def commit_github(message, include_employees=False):
         return False
 
 
-# ---- template helpers ----------------------------------------------------
 @app.context_processor
 def inject():
     return dict(LEVEL_NAMES=LEVEL_NAMES, LEVELS=LEVELS, CATEGORIES=CATEGORIES,
@@ -273,7 +273,6 @@ def from_json_filter(text):
     except (ValueError, TypeError):
         return []
 
-
 @app.template_filter("filesize")
 def filesize(n):
     for unit in ("B", "KB", "MB"):
@@ -295,7 +294,7 @@ def csrf_token():
 def csrf_protect():
     if request.method == "POST":
         if request.path == "/admin/photos/upload":
-            request.max_content_length = 90 * 1024 * 1024
+            request.max_content_length = 90 * 1024 * 1024   # several phone photos at once (checked per file later)
         sent = request.form.get("_csrf") or request.headers.get("X-CSRF-Token", "")
         if not secrets.compare_digest(sent, session.get("csrf", "")):
             abort(400)
@@ -394,7 +393,7 @@ def too_large(_e):
 # --------------------------------------------------------------------------
 @app.route("/")
 def home():
-    import website
+    import website   # the home page is assembled from registered sections (see website.py)
     return website.render_home()
 
 
@@ -422,6 +421,7 @@ def login():
             db.commit()
             flash("Too many failed attempts. Try again in a few minutes.", "error")
         elif emp and ok:
+            # close sessions that ended by timeout without a sign-out
             cutoff = iso(now() - dt.timedelta(minutes=SESSION_MINUTES))
             db.execute("UPDATE sessions_log SET logout_at=last_seen, logout_reason='Timed out' "
                        "WHERE account_id=? AND logout_at IS NULL AND last_seen<?", (eid, cutoff))
@@ -481,7 +481,6 @@ def change_password():
                        (generate_password_hash(new), g.user["id"]))
             audit(g.user["id"], "password_changed", g.user["id"])
             db.commit()
-            commit_github(f"Password changed: {g.user['id']}")
             flash("Password updated.", "ok")
             return redirect(url_for("dashboard"))
     return render_template("change_password.html")
@@ -511,7 +510,6 @@ def save_document(eid, file, category):
                 path.stat().st_size, iso(now()), g.user["id"]))
     audit(g.user["id"], "document_uploaded", eid, original)
     db.commit()
-    commit_github(f"Document: {original}", include_employees=True)
     flash(f"Uploaded {original}.", "ok")
     return True
 
@@ -539,7 +537,6 @@ def delete_document(doc_id):
     db.execute("DELETE FROM documents WHERE id=?", (doc_id,))
     audit(g.user["id"], "document_deleted", doc["account_id"], doc["original_name"])
     db.commit()
-    commit_github(f"Document deleted: {doc['original_name']}", include_employees=True)
     flash(f"Deleted {doc['original_name']}.", "ok")
     return redirect(url_for("admin_tenant", tid=doc["account_id"]))
 
@@ -598,27 +595,6 @@ def admin_logs_csv():
 
 
 # --------------------------------------------------------------------------
-# Manual save to GitHub
-# --------------------------------------------------------------------------
-@app.post("/admin/save-to-github")
-@admin_required
-def admin_save_to_github():
-    target = request.form.get("next") or request.referrer or url_for("admin_home")
-    if not target.startswith("/"):
-        target = url_for("admin_home")
-    try:
-        from github_commit import commit_data_folder
-        ok = commit_data_folder("Admin: manual save")
-        if ok:
-            flash("Saved to GitHub. Changes will survive restarts.", "ok")
-        else:
-            flash("GitHub commit failed — check the Render logs for details.", "error")
-    except Exception as e:
-        flash(f"GitHub commit error: {e}", "error")
-    return redirect(target)
-
-
-# --------------------------------------------------------------------------
 # CLI: create the first administrator
 #   flask --app app create-admin
 # --------------------------------------------------------------------------
@@ -636,7 +612,6 @@ def create_admin(name, password):
                    "VALUES (?,?,?,?,0,1,?)", (eid, name, ADMIN_LEVEL, generate_password_hash(password), iso(now())))
         (TENANT_DIR / eid).mkdir(parents=True, exist_ok=True)
         db.commit()
-        commit_github(f"Admin created: {eid}")
     click.echo(f"Administrator created. Sign in with ID: {eid}")
 
 
@@ -647,6 +622,27 @@ import premises  # noqa: E402,F401  (leases, rent ledger, plan, requests)
 import website  # noqa: E402,F401  (home page sections, public pages, contact form, menus, extensions)
 import gallery  # noqa: E402,F401  (property photos: a home page section)
 import leases  # noqa: E402,F401  (printed lease agreements)
-import vacancies  # noqa: E402,F401  (job vacancies and applications)
 website.load_extensions()  # anything in ext/ plugs in here
-import pwa
+
+# ---- PWA / TWA (Phase A) ---------------------------------------------------
+import tm_posts  # noqa: E402,F401  (homepage posts)
+import tm_sites  # noqa: E402,F401  (multi-site)
+
+
+# ---- Multi-site context (called after WSGI middleware sets SCRIPT_NAME) ----
+@app.before_request
+def _set_site_context():
+    try:
+        from tm_sites import load_site_to_g
+        load_site_to_g()
+    except Exception as e:
+        print(f"[site_context] {e}", flush=True)
+import pwa  # noqa: F401  (registers manifest, SW, asset-links)
+
+# ---- Install WSGI middleware (must be last) ----
+try:
+    from tm_sites import SiteMiddleware
+    app.wsgi_app = SiteMiddleware(app.wsgi_app)
+except Exception as _e:
+    print(f"[WSGI middleware] {_e}", flush=True)
+

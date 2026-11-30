@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Admins of {{ site['name'] }}{% endblock %}
+{% block content %}
+<section class="panel">
+  <div class="bar">
+    <h1>Administrators of {{ site['name'] }}</h1>
+    <a class="btn ghost" href="{{ url_for('admin_sites_edit', slug=site['slug']) }}">Back</a>
+  </div>
+
+  {% if admins %}
+  <table style="width:100%;border-collapse:collapse">
+    <tr><th style="text-align:left">ID</th><th>Name</th><th>Email</th></tr>
+    {% for a in admins %}
+    <tr><td><code>{{ a['id'] }}</code></td><td>{{ a['full_name'] }}</td><td>{{ a['email'] or '—' }}</td></tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <p class="muted">No admins yet for this site.</p>
+  {% endif %}
+
+  <h2>Add admin</h2>
+  <form method="post" action="{{ url_for('admin_site_admins_new', slug=site['slug']) }}" class="stack">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <label>Full name <input name="full_name" required></label>
+    <div class="grid">
+      <label>Email <input type="email" name="email"></label>
+      <label>Phone <input name="phone"></label>
+    </div>
+    <label>Password <input type="password" name="password" required minlength="8"></label>
+    <button class="btn" type="submit">Create admin</button>
+  </form>
+</section>
+{% endblock %}
