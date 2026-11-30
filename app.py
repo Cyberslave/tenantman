@@ -134,6 +134,66 @@ def init_db():
 init_db()
 
 
+
+def _ensure_all_tables():
+    """Create all tables if missing. Runs on every app boot, so a fresh
+    ephemeral DB on Render gets initialised automatically."""
+    import sqlite3 as _sqlite
+    con = _sqlite.connect(DB_PATH)
+    con.executescript("""
+        CREATE TABLE IF NOT EXISTS sites (
+          slug TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          tagline TEXT,
+          body_color TEXT DEFAULT '#ffffff',
+          navbar_color TEXT DEFAULT '#000000',
+          navbar_text_color TEXT DEFAULT '#ffffff',
+          logo_ext TEXT,
+          is_holding INTEGER NOT NULL DEFAULT 0,
+          is_active INTEGER NOT NULL DEFAULT 1,
+          created_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS tenantman_posts (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          title TEXT NOT NULL,
+          body TEXT NOT NULL DEFAULT '',
+          image_ext TEXT,
+          video_url TEXT,
+          video_ext TEXT,
+          published INTEGER NOT NULL DEFAULT 1,
+          position INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL,
+          created_by TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS ix_tm_posts_pub ON tenantman_posts(published, position);
+    """)
+    # Seed the holding site if sites is empty
+    if con.execute("SELECT COUNT(*) FROM sites").fetchone()[0] == 0:
+        import datetime as _dt
+        con.execute(
+            "INSERT INTO sites (slug, name, is_holding, created_at) VALUES (?, ?, 1, ?)",
+            ("holding", "Your Holding Company", _dt.datetime.utcnow().isoformat()))
+    # Add site_slug columns to key tables (safe if already there)
+    for table in ("accounts", "sessions_log", "documents", "audit", "leases",
+                  "charges", "payments", "requests", "photos"):
+        try:
+            cols = [r[1] for r in con.execute(f"PRAGMA table_info({table})").fetchall()]
+            if cols and "site_slug" not in cols:
+                con.execute(f"ALTER TABLE {table} ADD COLUMN site_slug TEXT NOT NULL DEFAULT 'holding'")
+        except Exception:
+            pass
+    con.commit()
+    con.close()
+
+
+# Run at import time so a fresh DB is initialised before routes serve requests
+try:
+    _ensure_all_tables()
+    print("[startup] all tables ensured", flush=True)
+except Exception as _e:
+    print(f"[startup] DB init error: {_e}", flush=True)
+
 def get_db():
     if "db" not in g:
         g.db = sqlite3.connect(DB_PATH)
