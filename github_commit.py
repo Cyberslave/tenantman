@@ -76,7 +76,7 @@ def commit_file(local_path, repo_path, message, retries=2):
                 url, method="PUT", headers={**_headers(), "Content-Type": "application/json"},
                 data=json.dumps(payload).encode(),
             )
-            with urlopen(req, timeout=15) as r:
+            with urlopen(req, timeout=8) as r:
                 ok = r.status in (200, 201)
                 print(f"[github_commit] {repo_path}: {'committed' if ok else 'failed'}", flush=True)
                 return ok
@@ -97,17 +97,10 @@ def commit_file(local_path, repo_path, message, retries=2):
 
 
 def commit_data_folder(message):
-    """Convenience: commit the DB and everything under data/photos/.
-
-    Called once after a batch of related writes (e.g. after photo upload +
-    DB update) so we don't commit twice.
+    """Commit just the database. Photos and tenant files are committed by the
+    routes that change them — this keeps post/payment/expense saves from
+    timing out on dozens of GitHub API calls.
     """
-    from app import DB_PATH, DATA
-    ok_db = commit_file(DB_PATH, "data/tenantman.db", message + " (db)")
-    ok_photos = True
-    photos_dir = DATA / "photos"
-    if photos_dir.exists():
-        for f in photos_dir.iterdir():
-            if f.is_file():
-                ok_photos &= commit_file(f, f"data/photos/{f.name}", message + f" ({f.name})")
-    return ok_db and ok_photos
+    from app import DB_PATH
+    db_repo_path = f"data/{DB_PATH.name}"
+    return commit_file(DB_PATH, db_repo_path, message + " (db)")
