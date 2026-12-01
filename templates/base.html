@@ -20,7 +20,16 @@
   <a href="{{ url_for('admin_sites') }}">Subsidiaries</a>
 {% endif %}
 </nav>
-  <form method="post" action="{{ url_for('logout') }}" class="who">
+  
+{% if g.user and g.user.is_admin %}
+<form method="post" action="{{ url_for('admin_save_to_github') }}" style="display:inline;margin-left:.5rem">
+  <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+  <input type="hidden" name="next" value="{{ request.path }}">
+  <button class="btn ghost small" type="submit">💾 Save to GitHub</button>
+</form>
+{% endif %}
+
+<form method="post" action="{{ url_for('logout') }}" class="who">
     <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
     <span class="idtag lv-{{ g.user.level }}">{{ g.user.id }}</span>
     <button class="btn ghost" type="submit">Sign out</button>

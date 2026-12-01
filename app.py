@@ -677,6 +677,25 @@ def create_admin(name, password):
 
 # Workspace, calendar, notifications and messaging live in features.py.
 # Imported last because it uses the objects defined above.
+
+
+@app.post("/admin/save-to-github")
+@admin_required
+def admin_save_to_github():
+    target = request.form.get("next") or request.referrer or url_for("admin_home")
+    if not target.startswith("/"):
+        target = url_for("admin_home")
+    try:
+        from github_commit import commit_data_folder
+        ok = commit_data_folder("Admin: manual save")
+        if ok:
+            flash("Saved to GitHub.", "ok")
+        else:
+            flash("GitHub not configured — nothing to save.", "ok")
+    except Exception as e:
+        flash(f"Save error: {e}", "error")
+    return redirect(target)
+
 import features  # noqa: E402,F401
 import premises  # noqa: E402,F401  (leases, rent ledger, plan, requests)
 import website  # noqa: E402,F401  (home page sections, public pages, contact form, menus, extensions)
